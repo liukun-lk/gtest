@@ -20,36 +20,36 @@ Requires Go 1.26 or later; only the standard library.
 
 ## Performance
 
-`go run ./bench` on an Apple M-series laptop (darwin/arm64, 10 CPUs, Go 1.26.0, load average around 5), median of 3 runs, `-race`. The fixture links a 61 MB test binary into three packages:
+`go run ./bench` on an Apple M-series laptop (darwin/arm64, 10 CPUs, Go 1.26.0, load average 5-8), median of 3 runs, `-race`. The fixture links a 61 MB test binary into three packages:
 
 | Scenario | go test | gtest | Speedup |
 |-|-|-|-|
-| rerun, nothing changed (`-count=1`) | 1.92 s | 0.04 s | 43.6x |
-| rerun with a new `-run` filter | 1.96 s | 0.04 s | 50.3x |
-| after editing one package's test file | 1.91 s | 1.04 s | 1.8x |
-| after editing code every package imports | 2.00 s | 1.12 s | 1.8x |
-| stress: one test x20 | 1.81 s | 0.08 s | 23.3x |
+| rerun, nothing changed (`-count=1`) | 1.96 s | 0.04 s | 52.1x |
+| rerun with a new `-run` filter | 1.91 s | 0.04 s | 46.7x |
+| after editing one package's test file | 1.89 s | 1.00 s | 1.9x |
+| after editing code every package imports | 1.90 s | 1.08 s | 1.8x |
+| stress: one test x20 | 1.80 s | 0.07 s | 27.0x |
 
 On a production service with a 276 MB race test binary (three packages, same machine):
 
 | Scenario | go test | gtest | Speedup |
 |-|-|-|-|
-| rerun, nothing changed (`-count=1`) | 16.40 s | 2.89 s | 5.7x |
-| rerun with a new `-run` filter | 12.37 s | 2.34 s | 5.3x |
-| after editing one package's test file | 10.97 s | 8.50 s | 1.3x |
-| after editing code every package imports | 11.06 s | 12.75 s | 0.9x |
-| stress: one test x20 | 50.12 s | 8.20 s | 6.1x |
+| rerun, nothing changed (`-count=1`) | 9.59 s | 2.69 s | 3.6x |
+| rerun with a new `-run` filter | 8.91 s | 2.22 s | 4.0x |
+| after editing one package's test file | 9.03 s | 6.78 s | 1.3x |
+| after editing code every package imports | 9.68 s | 8.18 s | 1.2x |
+| stress: one test x20 | 48.14 s | 6.21 s | 7.8x |
 
 Where the unchanged rerun's time goes, switching gtest's parts on one at a time:
 
 | Unchanged rerun | fixture | service |
 |-|-|-|
-| `go test -count=1` (relinks every package) | 1.92 s | 12.83 s |
-| gtest, binary reuse only | 1.30 s | 4.05 s |
-| + skip `go list` / `go test -c` when nothing changed | 1.08 s | 3.10 s |
-| + no race exit sleep (all of gtest) | 0.04 s | 2.07 s |
+| `go test -count=1` (relinks every package) | 1.86 s | 8.56 s |
+| gtest, binary reuse only | 1.29 s | 3.98 s |
+| + skip `go list` / `go test -c` when nothing changed | 1.07 s | 3.08 s |
+| + no race exit sleep (all of gtest) | 0.04 s | 2.01 s |
 
-Binary reuse removes the link; the fast path removes the go tool's up-to-date check; the exit sleep is a flat 1 s per race process. The service's remaining 2 s is its own tests. When code every package imports changes, gtest is slightly slower than `go test`: it waits for all packages to link before running any, while `go test` overlaps links with test runs.
+Binary reuse removes the link; the fast path removes the go tool's up-to-date check; the exit sleep is a flat 1 s per race process. The service's remaining 2 s is its own tests. When code every package imports changes, the two are about even (0.9x to 1.2x across runs, depending on load): gtest waits for all packages to link before running any, while `go test` overlaps links with test runs.
 
 ## How it differs from `go test`
 
@@ -82,7 +82,7 @@ The cache directory records the module directory it serves; a run removes caches
 
 - The fingerprint uses file size and mtime, not content. A tool that rewrites a file and keeps both would leave a stale binary in place. A local `replace` in go.mod, a `go.work`, or `GOWORK` turns the fast path off; files outside the module other than the go binary and the go env file are not watched.
 - With the exit sleep off, a data race in a goroutine that is still running after the last test finishes can go unreported. A race during a test still fails that test.
-- A change to a package's code is no faster than `go test`: the link is the floor, and gtest waits for every package to build before running any.
+- A change to a package's code is about as fast as `go test`, sometimes slower: the link is the floor, and gtest waits for every package to build before running any.
 - Each module directory and flag set keeps its own binaries, which can be hundreds of MB for a large service.
 
 ## Development
