@@ -2,7 +2,7 @@
 
 English | [简体中文](README.zh-CN.md)
 
-gtest runs Go tests without relinking test binaries that have not changed. On a module whose test binaries link a large dependency tree, `go test -count=1` spends 10-20 s a package in the linker on every call, also when nothing changed. gtest keeps each package's test binary, skips the go tool entirely when no file in the module changed, and runs the binaries in parallel. It was built for agent and edit-test loops that re-run the same packages dozens of times an hour. The gain is in reruns without a production-code change: the same tests again, a new `-run` filter, a stress run, or an edit to one package's test file (only that package relinks). After a change to production code the link still dominates, and gtest is about as fast as `go test`.
+gtest runs Go tests without relinking test binaries that have not changed. On a module whose test binaries link a large dependency tree, `go test -count=1` spends around 10 s in the linker on every call, also when nothing changed. gtest keeps each package's test binary, skips the go tool entirely when no file in the module changed, and runs the binaries in parallel. It was built for agent and edit-test loops that re-run the same packages dozens of times an hour. The gain is in reruns without a production-code change: the same tests again, a new `-run` filter, a stress run, or an edit to one package's test file (only that package relinks). After a change to production code the link still dominates, and gtest gains much less.
 
 ## Quick start
 
@@ -20,7 +20,7 @@ Requires Go 1.26 or later; only the standard library.
 
 ## Performance
 
-`go run ./bench` on an Apple M-series laptop (darwin/arm64, 10 CPUs, Go 1.26.0, load average 5-8), median of 3 runs, `-race`. The fixture links a 61 MB test binary into three packages:
+`go run ./bench` on an Apple M-series laptop (darwin/arm64, 10 CPUs, Go 1.26.0, load average 5-8), median of 3 runs, `-race`; speedups use the unrounded times. The fixture has three test packages, each linking a 61 MB test binary:
 
 | Scenario | go test | gtest | Speedup |
 |-|-|-|-|
@@ -40,7 +40,7 @@ On a production service with a 276 MB race test binary (three packages, same mac
 | after editing code every package imports | 9.68 s | 8.18 s | 1.2x |
 | stress: one test x20 | 48.14 s | 6.21 s | 7.8x |
 
-Where the unchanged rerun's time goes, switching gtest's parts on one at a time:
+Where the unchanged rerun's time goes, switching gtest's parts on one at a time (separate runs, so the first and last rows differ slightly from the tables above):
 
 | Unchanged rerun | fixture | service |
 |-|-|-|
@@ -49,7 +49,9 @@ Where the unchanged rerun's time goes, switching gtest's parts on one at a time:
 | + skip `go list` / `go test -c` when nothing changed | 1.07 s | 3.08 s |
 | + no race exit sleep (all of gtest) | 0.04 s | 2.01 s |
 
-Binary reuse removes the link; the fast path removes the go tool's up-to-date check; the exit sleep is a flat 1 s per race process. The service's remaining 2 s is its own tests. When code every package imports changes, the two are about even (0.9x to 1.2x across runs, depending on load): gtest waits for all packages to link before running any, while `go test` overlaps links with test runs.
+Binary reuse removes the link; the fast path removes the go tool's up-to-date check; the exit sleep is a flat 1 s per race process. The service's remaining 2 s is its own tests.
+
+When code every package imports changes, gtest gains much less: 1.8x on the fixture, 0.9x to 1.2x across runs on the service, depending on load. The reason is that gtest waits for all packages to link before running any, while `go test` overlaps links with test runs.
 
 ## How it differs from `go test`
 
